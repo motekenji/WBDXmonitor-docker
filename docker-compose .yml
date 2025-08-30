@@ -1,0 +1,30 @@
+services:
+  wbdxmonitor:
+    image: xianyanze/wbdxmonitor:latest
+    container_name: wbdxmonitor-app
+    ports:
+      - "18080:80"
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      - wbdxmonitor-logs:/app/log
+      - wbdxmonitor-config:/app/config
+    networks:
+      - wbdxmonitor-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  wbdxmonitor-logs:
+    driver: local
+  wbdxmonitor-config:
+    driver: local
+
+networks:
+  wbdxmonitor-net:
+    driver: bridge
