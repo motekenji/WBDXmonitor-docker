@@ -1,0 +1,15 @@
+# 基于原始镜像
+FROM xianyanze/wbdxmonitor:latest
+
+# 复制健康检查脚本
+COPY healthcheck.py /app/healthcheck.py
+RUN chmod +x /app/healthcheck.py
+
+# 设置工作目录
+WORKDIR /app
+
+# 暴露端口
+EXPOSE 80
+
+# 启动命令
+CMD ["/usr/bin/supervisord"]

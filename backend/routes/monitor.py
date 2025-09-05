@@ -62,10 +62,7 @@ def start_monitor():
         config['monitor_status'] = 'running'
         save_config(config)
         
-        # 立即运行一次
-        run_monitor()
-        
-        return jsonify({'success': True, 'message': '监控已启动'})
+        return jsonify({'success': True, 'message': '监控已启动，将按设定间隔执行'})
     except Exception as e:
         logger.error(f"启动监控失败: {e}")
         return jsonify({'success': False, 'message': f'启动失败: {str(e)}'}), 500

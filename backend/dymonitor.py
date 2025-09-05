@@ -7,7 +7,7 @@
 import requests, re, os, json
 
 class dyMonitor():
-	def __init__(self):
+	def __init__(self, url=None, nickname=None):
 		self.reqHeaders = {
 			'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:85.0) Gecko/20100101 Firefox/85.0',
 			'Cookie': '__ac_nonce = 06744533e0057a462305f; __ac_signature = _02B4Z6wo00f01HAuWQQAAIDDItF5HF.JY8xwHl2AAHtX9e; __ac_referer = __ac_blank',
@@ -19,15 +19,33 @@ class dyMonitor():
 			'Priority': 'u=0, i',
 			'Connection': 'close'
 		}
-		# 从config.json读取抖音URL配置
-		try:
-			with open('config.json', 'r', encoding='utf-8') as f:
-				config = json.load(f)
-				douyin_urls = config.get('douyin_urls', [])
-				self.url = douyin_urls[0] if douyin_urls else ''
-		except (FileNotFoundError, json.JSONDecodeError, IndexError):
-			self.url = ''  # 如果配置文件不存在或格式错误，使用空字符串
-		self.dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'log', 'douyin.txt')
+		# 如果传入了URL和昵称参数，直接使用
+		if url and nickname:
+			self.url = url
+			self.nickname = nickname
+		else:
+			# 从config.json读取抖音URL配置（向后兼容）
+			try:
+				with open('config.json', 'r', encoding='utf-8') as f:
+					config = json.load(f)
+					douyin_urls = config.get('douyin_urls', [])
+					if douyin_urls:
+						first_item = douyin_urls[0]
+						if isinstance(first_item, dict):
+							self.url = first_item.get('url', '')
+							self.nickname = first_item.get('nickname', '狗子')
+						else:
+							self.url = first_item
+							self.nickname = '狗子'
+					else:
+						self.url = ''
+						self.nickname = '狗子'
+			except (FileNotFoundError, json.JSONDecodeError, IndexError):
+				self.url = ''
+				self.nickname = '狗子'
+		# 为每个URL创建独立的日志文件
+		url_hash = str(hash(self.url))[-8:] if self.url else 'default'
+		self.dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'log', f'douyin_{url_hash}.txt')
 	# 日志为空时执行此函数,获取狗子抖音视频数目
 	def getDYQueue(self):
 		res = requests.get(self.url,headers=self.reqHeaders)
@@ -51,8 +69,8 @@ class dyMonitor():
 		if num != oldnum:
 			with open(self.dir, 'w') as f:
 				f.write(str(num)+'\n')
-			self.echoMsg('Info','狗子更新抖音啦!!!')
-			returnDict['nickName'] = '狗子'
+			self.echoMsg('Info',f'{self.nickname}更新抖音啦!!!')
+			returnDict['nickName'] = self.nickname
 			return returnDict
 	# 格式化输出
 	def echoMsg(self, level, msg):

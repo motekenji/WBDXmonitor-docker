@@ -20,11 +20,21 @@ import {
 } from '@ant-design/icons';
 import axios from 'axios';
 
+interface DouyinItem {
+  url: string;
+  nickname: string;
+}
+
+interface XiaohongshuItem {
+  url: string;
+  nickname: string;
+}
+
 interface PlatformData {
   weibo_uids: string[];
   bilibili_names: string[];
-  douyin_urls: string[];
-  xiaohongshu_urls: string[];
+  douyin_urls: (string | DouyinItem)[];
+  xiaohongshu_urls: (string | XiaohongshuItem)[];
 }
 
 const Platforms: React.FC = () => {
@@ -38,6 +48,7 @@ const Platforms: React.FC = () => {
   const [modalVisible, setModalVisible] = useState(false);
   const [modalType, setModalType] = useState<'weibo' | 'bilibili' | 'douyin' | 'xiaohongshu'>('weibo');
   const [inputValue, setInputValue] = useState('');
+  const [nicknameValue, setNicknameValue] = useState('');
 
   const API_BASE = '/api';
 
@@ -134,15 +145,20 @@ const Platforms: React.FC = () => {
   };
 
   // 添加抖音URL
-  const addDouyinUrl = async (url: string) => {
+  const addDouyinUrl = async (url: string, nickname: string) => {
     if (!url.trim()) {
       message.error('请输入有效的抖音URL');
       return;
     }
     
+    if (!nickname.trim()) {
+      message.error('请输入昵称');
+      return;
+    }
+    
     setLoading(true);
     try {
-      await axios.post(`${API_BASE}/platforms/douyin`, { url: url.trim() });
+      await axios.post(`${API_BASE}/platforms/douyin`, { url: url.trim(), nickname: nickname.trim() });
       message.success('抖音URL添加成功');
       await fetchPlatformData();
     } catch (error) {
@@ -168,16 +184,31 @@ const Platforms: React.FC = () => {
     }
   };
 
+  // 获取抖音URL（兼容新旧格式）
+  const getDouyinUrl = (item: string | DouyinItem): string => {
+    return typeof item === 'string' ? item : item.url;
+  };
+
+  // 获取抖音昵称（兼容新旧格式）
+  const getDouyinNickname = (item: string | DouyinItem): string => {
+    return typeof item === 'string' ? '' : item.nickname;
+  };
+
   // 添加小红书URL
-  const addXiaohongshuUrl = async (url: string) => {
+  const addXiaohongshuUrl = async (url: string, nickname: string) => {
     if (!url.trim()) {
       message.error('请输入有效的小红书URL');
       return;
     }
     
+    if (!nickname.trim()) {
+      message.error('请输入昵称');
+      return;
+    }
+    
     setLoading(true);
     try {
-      await axios.post(`${API_BASE}/platforms/xiaohongshu`, { url: url.trim() });
+      await axios.post(`${API_BASE}/platforms/xiaohongshu`, { url: url.trim(), nickname: nickname.trim() });
       message.success('小红书URL添加成功');
       await fetchPlatformData();
     } catch (error) {
@@ -203,10 +234,21 @@ const Platforms: React.FC = () => {
     }
   };
 
+  // 获取小红书URL（兼容新旧格式）
+  const getXiaohongshuUrl = (item: string | XiaohongshuItem): string => {
+    return typeof item === 'string' ? item : item.url;
+  };
+
+  // 获取小红书昵称（兼容新旧格式）
+  const getXiaohongshuNickname = (item: string | XiaohongshuItem): string => {
+    return typeof item === 'string' ? '' : item.nickname;
+  };
+
   // 打开添加模态框
   const openAddModal = (type: 'weibo' | 'bilibili' | 'douyin' | 'xiaohongshu') => {
     setModalType(type);
     setInputValue('');
+    setNicknameValue('');
     setModalVisible(true);
   };
 
@@ -217,12 +259,13 @@ const Platforms: React.FC = () => {
     } else if (modalType === 'bilibili') {
       await addBilibiliName(inputValue);
     } else if (modalType === 'douyin') {
-      await addDouyinUrl(inputValue);
+      await addDouyinUrl(inputValue, nicknameValue);
     } else if (modalType === 'xiaohongshu') {
-      await addXiaohongshuUrl(inputValue);
+      await addXiaohongshuUrl(inputValue, nicknameValue);
     }
     setModalVisible(false);
     setInputValue('');
+    setNicknameValue('');
   };
 
   useEffect(() => {
@@ -373,27 +416,34 @@ const Platforms: React.FC = () => {
             <List
               size="small"
               dataSource={platformData.douyin_urls}
-              renderItem={(url) => (
-                <List.Item
-                  actions={[
-                    <Popconfirm
-                      title="确定要删除这个抖音URL吗？"
-                      onConfirm={() => deleteDouyinUrl(url)}
-                      okText="确定"
-                      cancelText="取消"
-                    >
-                      <Button
-                        type="text"
-                        danger
-                        icon={<DeleteOutlined />}
-                        size="small"
-                      />
-                    </Popconfirm>,
-                  ]}
-                >
-                  <span style={{ wordBreak: 'break-all' }}>{url}</span>
-                </List.Item>
-              )}
+              renderItem={(item) => {
+                const url = getDouyinUrl(item);
+                const nickname = getDouyinNickname(item);
+                return (
+                  <List.Item
+                    actions={[
+                      <Popconfirm
+                        title="确定要删除这个抖音URL吗？"
+                        onConfirm={() => deleteDouyinUrl(url)}
+                        okText="确定"
+                        cancelText="取消"
+                      >
+                        <Button
+                          type="text"
+                          danger
+                          icon={<DeleteOutlined />}
+                          size="small"
+                        />
+                      </Popconfirm>,
+                    ]}
+                  >
+                    <div>
+                      {nickname && <div style={{ fontWeight: 'bold', marginBottom: 4 }}>{nickname}</div>}
+                      <div style={{ wordBreak: 'break-all', color: '#666', fontSize: '12px' }}>{url}</div>
+                    </div>
+                  </List.Item>
+                );
+              }}
               locale={{ emptyText: '暂无抖音URL' }}
             />
           </Card>
@@ -422,27 +472,34 @@ const Platforms: React.FC = () => {
             <List
               size="small"
               dataSource={platformData.xiaohongshu_urls}
-              renderItem={(url) => (
-                <List.Item
-                  actions={[
-                    <Popconfirm
-                      title="确定要删除这个小红书URL吗？"
-                      onConfirm={() => deleteXiaohongshuUrl(url)}
-                      okText="确定"
-                      cancelText="取消"
-                    >
-                      <Button
-                        type="text"
-                        danger
-                        icon={<DeleteOutlined />}
-                        size="small"
-                      />
-                    </Popconfirm>,
-                  ]}
-                >
-                  <span style={{ wordBreak: 'break-all' }}>{url}</span>
-                </List.Item>
-              )}
+              renderItem={(item) => {
+                const url = getXiaohongshuUrl(item);
+                const nickname = getXiaohongshuNickname(item);
+                return (
+                  <List.Item
+                    actions={[
+                      <Popconfirm
+                        title="确定要删除这个小红书URL吗？"
+                        onConfirm={() => deleteXiaohongshuUrl(url)}
+                        okText="确定"
+                        cancelText="取消"
+                      >
+                        <Button
+                          type="text"
+                          danger
+                          icon={<DeleteOutlined />}
+                          size="small"
+                        />
+                      </Popconfirm>,
+                    ]}
+                  >
+                    <div>
+                      {nickname && <div style={{ fontWeight: 'bold', marginBottom: 4 }}>{nickname}</div>}
+                      <div style={{ wordBreak: 'break-all', color: '#666', fontSize: '12px' }}>{url}</div>
+                    </div>
+                  </List.Item>
+                );
+              }}
               locale={{ emptyText: '暂无小红书URL' }}
             />
           </Card>
@@ -457,17 +514,28 @@ const Platforms: React.FC = () => {
         onCancel={() => {
           setModalVisible(false);
           setInputValue('');
+          setNicknameValue('');
         }}
         confirmLoading={loading}
         okText="确定"
         cancelText="取消"
       >
-        <Input
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          placeholder={getInputPlaceholder()}
-          onPressEnter={handleModalOk}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <Input
+            value={inputValue}
+            onChange={(e) => setInputValue(e.target.value)}
+            placeholder={getInputPlaceholder()}
+            onPressEnter={handleModalOk}
+          />
+          {(modalType === 'douyin' || modalType === 'xiaohongshu') && (
+            <Input
+              value={nicknameValue}
+              onChange={(e) => setNicknameValue(e.target.value)}
+              placeholder="请输入昵称"
+              onPressEnter={handleModalOk}
+            />
+          )}
+        </div>
       </Modal>
     </div>
   );

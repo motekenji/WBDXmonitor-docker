@@ -5,7 +5,7 @@
 # Desc      : 微博主模块
 # 添加新uid时，自行清空上一层里的微博id列表
 
-import requests,json,sys
+import requests,json,sys,os
 
 class WBMonitor():
 	def __init__(self):
@@ -16,8 +16,34 @@ class WBMonitor():
 			'Connection': 'close',
 			'Accept-Language': 'zh-CN,zh;q=0.8,en-US;q=0.5,en;q=0.3'
 		}
-		self.uid = ['1927305954', '7347878145', '6512991534']# 这里添加关注人的uid(成果, 犬来八荒, 王冰冰)
+		# 从配置文件读取微博UID列表
+		self.uid = self.load_weibo_uids()
 		self.dic = 'log/wbIds.txt'
+	
+	def load_weibo_uids(self):
+		"""从配置文件加载微博UID列表"""
+		try:
+			# 尝试从backend目录读取配置文件
+			config_path = os.path.join('backend', 'config.json')
+			if not os.path.exists(config_path):
+				# 如果不存在，尝试从当前目录的backend子目录
+				config_path = os.path.join(os.path.dirname(__file__), 'backend', 'config.json')
+			
+			if os.path.exists(config_path):
+				with open(config_path, 'r', encoding='utf-8') as f:
+					config = json.load(f)
+					weibo_uids = config.get('weibo_uids', [])
+					print(f"[Debug] 从配置文件加载微博UID: {weibo_uids}")
+					return weibo_uids
+			else:
+				print(f"[Debug] 配置文件不存在: {config_path}")
+		except Exception as e:
+			print(f"[Error] 加载配置文件失败: {e}")
+		
+		# 如果加载失败，使用默认UID列表
+		default_uids = ['1927305954', '7347878145', '6512991534']
+		print(f"[Debug] 使用默认微博UID: {default_uids}")
+		return default_uids
 	# 获取访问连接
 	def getWBInfo(self):
 		self.weiboInfo = []

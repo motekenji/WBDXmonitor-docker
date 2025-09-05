@@ -23,7 +23,6 @@ import wbmonitor
 import bzmonitor
 import dymonitor
 import xhsmonitor
-from dingtalk_config import DINGTALK_WEBHOOK, DINGTALK_SECRET, SECURITY_KEYWORD
 
 ssl._create_default_https_context = ssl._create_unverified_context
 
@@ -39,19 +38,29 @@ class MonitorService:
     def notify_user(self, contents, summarys):
         """钉钉机器人通知函数"""
         try:
+            # 动态加载钉钉配置
+            config = self.load_dingtalk_config()
+            webhook = config.get('webhook', '')
+            secret = config.get('secret', '')
+            keyword = config.get('keyword', '')
+            
+            if not webhook:
+                self.logger.error('钉钉Webhook地址未配置')
+                return False
+            
             # 构建消息内容，确保包含安全关键词
-            message = f"{SECURITY_KEYWORD} {summarys}\n{contents}"
+            message = f"{keyword} {summarys}\n{contents}"
             
             # 如果设置了加签密钥，计算签名
-            webhook_url = DINGTALK_WEBHOOK
-            if DINGTALK_SECRET:
+            webhook_url = webhook
+            if secret:
                 timestamp = str(round(time.time() * 1000))
-                secret_enc = DINGTALK_SECRET.encode('utf-8')
-                string_to_sign = f'{timestamp}\n{DINGTALK_SECRET}'
+                secret_enc = secret.encode('utf-8')
+                string_to_sign = f'{timestamp}\n{secret}'
                 string_to_sign_enc = string_to_sign.encode('utf-8')
                 hmac_code = hmac.new(secret_enc, string_to_sign_enc, digestmod=hashlib.sha256).digest()
                 sign = urllib.parse.quote_plus(base64.b64encode(hmac_code))
-                webhook_url = f'{DINGTALK_WEBHOOK}&timestamp={timestamp}&sign={sign}'
+                webhook_url = f'{webhook}&timestamp={timestamp}&sign={sign}'
             
             # 构建钉钉消息格式
             data = {
@@ -78,6 +87,33 @@ class MonitorService:
         except Exception as e:
             self.logger.error(f'钉钉通知发送异常: {e}')
             return False
+    
+    def load_dingtalk_config(self):
+        """动态加载钉钉配置"""
+        try:
+            # 使用与app.py相同的配置文件路径
+            config_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dingtalk_config.py')
+            
+            if os.path.exists(config_file):
+                # 动态导入配置文件
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("dingtalk_config", config_file)
+                config_module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(config_module)
+                
+                return {
+                    'webhook': getattr(config_module, 'DINGTALK_WEBHOOK', ''),
+                    'secret': getattr(config_module, 'DINGTALK_SECRET', ''),
+                    'keyword': getattr(config_module, 'SECURITY_KEYWORD', '')
+                }
+        except Exception as e:
+            self.logger.error(f"加载钉钉配置失败: {e}")
+        
+        return {
+            'webhook': '',
+            'secret': '',
+            'keyword': ''
+        }
     
     def wbweixin(self, dicts):
         """微博通知处理"""
@@ -168,67 +204,143 @@ class MonitorService:
             return {'status': 'failed', 'data': None, 'message': str(e)}
     
     def run_douyin_monitor(self):
-        """运行抖音监控"""
+        """运行抖音监控 - 支持多URL独立监控"""
         try:
-            d = dymonitor.dyMonitor()
+            # 动态加载配置
+            from app import load_config
+            config = load_config()
+            douyin_urls = config.get('douyin_urls', [])
             
-            # 检查是否配置了抖音URL
-            if not d.url:
+            if not douyin_urls:
                 self.logger.info('抖音监控完成 - 未配置监控URL')
                 return {'status': 'success', 'data': None, 'message': '未配置监控URL'}
             
-            # 检查日志文件
-            dy_log_file = os.path.join(self.log_dir, 'douyin.txt')
-            if not os.path.exists(dy_log_file) or os.path.getsize(dy_log_file) == 0:
-                d.getDYQueue()
+            results = []
+            all_success = True
             
-            newDY = d.startdymonitor()
-            if newDY is not None:
-                result = self.dyweixin(newDY)
-                self.logger.info(f'抖音监控完成 - 发现新内容并发送通知')
-                return {'status': 'success', 'data': newDY, 'message': '发现新内容'}
+            # 为每个URL创建独立的监控实例
+            for i, url_config in enumerate(douyin_urls):
+                try:
+                    # 兼容新旧格式
+                    if isinstance(url_config, str):
+                        url = url_config
+                        nickname = '抖音用户'
+                    else:
+                        url = url_config.get('url', '')
+                        nickname = url_config.get('nickname', '抖音用户')
+                    
+                    if not url:
+                        continue
+                    
+                    self.logger.info(f'开始监控抖音用户: {nickname} ({url})')
+                    
+                    # 创建独立的监控实例
+                    d = dymonitor.dyMonitor(url=url, nickname=nickname)
+                    
+                    # 为每个URL使用独立的日志文件
+                    dy_log_file = os.path.join(self.log_dir, f'douyin_{i}.txt')
+                    if not os.path.exists(dy_log_file) or os.path.getsize(dy_log_file) == 0:
+                        d.getDYQueue()
+                    
+                    newDY = d.startdymonitor()
+                    if newDY is not None:
+                        result = self.dyweixin(newDY)
+                        self.logger.info(f'抖音监控完成 - {nickname} 发现新内容并发送通知')
+                        results.append({'url': url, 'nickname': nickname, 'status': 'new_content', 'data': newDY})
+                    else:
+                        self.logger.info(f'抖音监控完成 - {nickname} 无新内容')
+                        results.append({'url': url, 'nickname': nickname, 'status': 'no_content', 'data': None})
+                        
+                except Exception as e:
+                    self.logger.error(f'抖音监控失败 - {nickname}: {e}')
+                    results.append({'url': url, 'nickname': nickname, 'status': 'failed', 'error': str(e)})
+                    all_success = False
             
-            self.logger.info('抖音监控完成')
-            return {'status': 'success', 'data': None, 'message': '无新内容'}
+            if results:
+                new_content_count = len([r for r in results if r['status'] == 'new_content'])
+                if new_content_count > 0:
+                    return {'status': 'success', 'data': results, 'message': f'发现 {new_content_count} 个新内容'}
+                else:
+                    return {'status': 'success', 'data': results, 'message': '无新内容'}
+            else:
+                return {'status': 'success', 'data': None, 'message': '无有效配置'}
             
         except Exception as e:
             self.logger.error(f'抖音监控失败: {e}')
             return {'status': 'failed', 'data': None, 'message': str(e)}
     
     def run_xiaohongshu_monitor(self):
-        """运行小红书监控"""
+        """运行小红书监控 - 支持多URL独立监控"""
         try:
-            x = xhsmonitor.xhsMonitor()
+            # 动态加载配置
+            from app import load_config
+            config = load_config()
+            xiaohongshu_urls = config.get('xiaohongshu_urls', [])
             
-            # 检查是否配置了小红书URL
-            if not x.xhsurl:
+            if not xiaohongshu_urls:
                 self.logger.info('小红书监控完成 - 未配置监控URL')
                 return {'status': 'success', 'data': None, 'message': '未配置监控URL'}
             
-            # 检查日志文件
-            xhs_log_file = os.path.join(self.log_dir, 'xiaohongshu.txt')
-            try:
-                if not os.path.exists(xhs_log_file) or os.path.getsize(xhs_log_file) == 0:
-                    x.getXHSQueue()
-                else:
-                    with open(xhs_log_file, 'r', encoding='utf-8') as f:
-                        text = f.read()
-                        if text == '':
+            results = []
+            all_success = True
+            
+            # 为每个URL创建独立的监控实例
+            for i, url_config in enumerate(xiaohongshu_urls):
+                try:
+                    # 兼容新旧格式
+                    if isinstance(url_config, str):
+                        url = url_config
+                        nickname = '小红书用户'
+                    else:
+                        url = url_config.get('url', '')
+                        nickname = url_config.get('nickname', '小红书用户')
+                    
+                    if not url:
+                        continue
+                    
+                    self.logger.info(f'开始监控小红书用户: {nickname} ({url})')
+                    
+                    # 创建独立的监控实例
+                    x = xhsmonitor.xhsMonitor(url=url, nickname=nickname)
+                    
+                    # 为每个URL使用独立的日志文件
+                    xhs_log_file = os.path.join(self.log_dir, f'xiaohongshu_{i}.txt')
+                    try:
+                        if not os.path.exists(xhs_log_file) or os.path.getsize(xhs_log_file) == 0:
                             x.getXHSQueue()
-            except UnicodeDecodeError:
-                self.logger.error('小红书监控失败: 文件编码错误')
-                x.getXHSQueue()
-            except FileNotFoundError:
-                x.getXHSQueue()
+                        else:
+                            with open(xhs_log_file, 'r', encoding='utf-8') as f:
+                                text = f.read()
+                                if text == '':
+                                    x.getXHSQueue()
+                    except UnicodeDecodeError:
+                        self.logger.error(f'小红书监控失败 - {nickname}: 文件编码错误')
+                        x.getXHSQueue()
+                    except FileNotFoundError:
+                        x.getXHSQueue()
+                    
+                    newXHS = x.startxhsmonitor()
+                    if newXHS is not None:
+                        result = self.xhsweixin(newXHS)
+                        self.logger.info(f'小红书监控完成 - {nickname} 发现新内容并发送通知')
+                        results.append({'url': url, 'nickname': nickname, 'status': 'new_content', 'data': newXHS})
+                    else:
+                        self.logger.info(f'小红书监控完成 - {nickname} 无新内容')
+                        results.append({'url': url, 'nickname': nickname, 'status': 'no_content', 'data': None})
+                        
+                except Exception as e:
+                    self.logger.error(f'小红书监控失败 - {nickname}: {e}')
+                    results.append({'url': url, 'nickname': nickname, 'status': 'failed', 'error': str(e)})
+                    all_success = False
             
-            newXHS = x.startxhsmonitor()
-            if newXHS is not None:
-                result = self.xhsweixin(newXHS)
-                self.logger.info(f'小红书监控完成 - 发现新内容并发送通知')
-                return {'status': 'success', 'data': newXHS, 'message': '发现新内容'}
-            
-            self.logger.info('小红书监控完成')
-            return {'status': 'success', 'data': None, 'message': '无新内容'}
+            if results:
+                new_content_count = len([r for r in results if r['status'] == 'new_content'])
+                if new_content_count > 0:
+                    return {'status': 'success', 'data': results, 'message': f'发现 {new_content_count} 个新内容'}
+                else:
+                    return {'status': 'success', 'data': results, 'message': '无新内容'}
+            else:
+                return {'status': 'success', 'data': None, 'message': '无有效配置'}
             
         except Exception as e:
             self.logger.error(f'小红书监控失败: {e}')
